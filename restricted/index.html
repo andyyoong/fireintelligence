@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Restricted access — Mourne Fire Intelligence</title>
+<meta name="robots" content="noindex, nofollow">
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500&family=JetBrains+Mono:wght@400;500&family=Inter+Tight:wght@400;500&display=swap" rel="stylesheet">
+
+<style>
+  :root {
+    --bg:        #0f0e0c;
+    --bg-alt:    #16140f;
+    --ink:       #f4ede0;
+    --ink-mute:  #a39682;
+    --ink-soft:  #6b614f;
+    --rule:      #2a261d;
+    --ember:     #e8552a;
+    --gold:      #c89e4d;
+    --error:     #d4006e;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: 'Inter Tight', sans-serif;
+    line-height: 1.55;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background:
+      radial-gradient(ellipse 1000px 500px at 50% -10%, rgba(232,85,42,0.08), transparent 70%);
+    pointer-events: none;
+  }
+  ::selection { background: var(--ember); color: var(--bg); }
+
+  .topbar {
+    border-bottom: 1px solid var(--rule);
+    padding: 18px 32px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--ink-mute);
+    position: relative;
+    z-index: 1;
+  }
+  .topbar .brand { color: var(--ink); font-weight: 700; }
+  .topbar .glyph { color: var(--ember); margin-right: 6px; }
+
+  main {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 48px 24px;
+    position: relative;
+    z-index: 1;
+  }
+  .gate {
+    max-width: 460px;
+    width: 100%;
+    text-align: left;
+  }
+  .eyebrow {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--ember);
+    margin-bottom: 24px;
+    display: flex; align-items: center; gap: 12px;
+  }
+  .eyebrow::before {
+    content: ''; width: 36px; height: 1px;
+    background: var(--ember);
+  }
+  h1 {
+    font-family: 'Fraunces', Georgia, serif;
+    font-weight: 400;
+    font-size: 44px;
+    line-height: 1.05;
+    letter-spacing: -0.02em;
+    margin-bottom: 20px;
+    font-variation-settings: "opsz" 96;
+  }
+  h1 em { font-style: italic; color: var(--ember); }
+  .deck {
+    font-family: 'Fraunces', serif;
+    font-size: 17px;
+    line-height: 1.55;
+    color: var(--ink-mute);
+    margin-bottom: 36px;
+  }
+  form {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--ink-mute);
+  }
+  input[type=password] {
+    background: var(--bg-alt);
+    border: 1px solid var(--rule);
+    color: var(--ink);
+    padding: 16px 18px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 14px;
+    letter-spacing: 0.04em;
+    outline: none;
+    transition: border-color 0.2s;
+    width: 100%;
+  }
+  input[type=password]:focus { border-color: var(--ember); }
+  button {
+    background: var(--ember);
+    color: var(--bg);
+    border: none;
+    padding: 16px 24px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    font-weight: 700;
+    cursor: pointer;
+    transition: opacity 0.2s;
+  }
+  button:hover { opacity: 0.85; }
+  button:disabled { opacity: 0.4; cursor: wait; }
+
+  .error {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    color: var(--error);
+    padding: 12px 16px;
+    border: 1px solid var(--error);
+    background: rgba(212, 0, 110, 0.08);
+    margin-top: 8px;
+    display: none;
+    letter-spacing: 0.04em;
+  }
+  .error.show { display: block; }
+
+  .notice {
+    margin-top: 36px;
+    padding-top: 24px;
+    border-top: 1px solid var(--rule);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    line-height: 1.7;
+    color: var(--ink-soft);
+    letter-spacing: 0.04em;
+  }
+  .notice strong { color: var(--gold); display: block; margin-bottom: 8px; letter-spacing: 0.12em; text-transform: uppercase; font-size: 10px; }
+
+  footer {
+    border-top: 1px solid var(--rule);
+    padding: 24px 32px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    color: var(--ink-soft);
+    position: relative;
+    z-index: 1;
+    text-align: center;
+  }
+  a { color: var(--gold); }
+  a:hover { color: var(--ember); }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand"><span class="glyph">▲</span>Mourne Fire Intelligence — Restricted</div>
+</header>
+
+<main>
+  <div class="gate">
+    <div class="eyebrow">Restricted access</div>
+    <h1>Authorised<br>recipients <em>only</em>.</h1>
+    <p class="deck">
+      The material beyond this gate contains precise location data,
+      per-event ignition origins, and predictive analysis. It is shared
+      with statutory bodies and accredited journalists on a strict-need
+      basis. Do not redistribute.
+    </p>
+
+    <form id="gate-form" autocomplete="off">
+      <label for="pw">Access key</label>
+      <input id="pw" type="password" required autocomplete="off"
+             autofocus placeholder="Enter access key">
+      <button type="submit" id="submit-btn">Verify &amp; continue</button>
+      <div class="error" id="err">Incorrect access key. Please try again.</div>
+    </form>
+
+    <div class="notice">
+      <strong>Notice</strong>
+      Access is logged for auditing. Sharing of the access key, screenshots,
+      coordinates, or any derived material outside the authorised distribution
+      list breaches the terms under which this material was provided.
+      If you have received this URL in error, please close this page.
+    </div>
+  </div>
+</main>
+
+<footer>
+  <span>Mourne Fire Intelligence · Restricted release · Apr 2026</span>
+</footer>
+
+<script>
+// ============================================================
+// Client-side gate.
+// This is a first-layer deterrent for honest users, not a
+// cryptographic barrier. The actual map file should be:
+//   1. Stored at an unguessable filename, AND
+//   2. Behind Cloudflare Access / similar at the platform level
+//      for genuine protection.
+// We use a SHA-256 hash of the password rather than the password
+// itself to avoid putting the literal key in the source.
+// ============================================================
+
+// SHA-256 of the access key. Replace with your own hash before deployment.
+// To generate: in a terminal:
+//   echo -n "your-chosen-key" | shasum -a 256
+// Default placeholder hash below corresponds to the literal string
+// "REPLACE-BEFORE-DEPLOY" — change this!
+const EXPECTED_HASH = "cb7176b2a609e066edefecc5eefe9a093968ad2377685debb21272b061e96835";
+
+// On success the user is redirected to this filename. Use a long
+// random string so the URL is not guessable.
+const TARGET_PAGE = "map-RANDOM-TOKEN-HERE.html";
+
+async function sha256Hex(str) {
+  const buf = new TextEncoder().encode(str);
+  const hash = await crypto.subtle.digest('SHA-256', buf);
+  return Array.from(new Uint8Array(hash))
+    .map(b => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+document.getElementById('gate-form').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const btn = document.getElementById('submit-btn');
+  const err = document.getElementById('err');
+  const pw  = document.getElementById('pw').value.trim();
+
+  err.classList.remove('show');
+  btn.disabled = true;
+  btn.textContent = 'Verifying…';
+
+  // small artificial delay to make brute-force less attractive
+  await new Promise(r => setTimeout(r, 600));
+
+  const hash = await sha256Hex(pw);
+  if (hash === EXPECTED_HASH) {
+    // Mark session so the map page loads without the wrapper redirecting back
+    sessionStorage.setItem('mfi_auth', '1');
+    window.location.href = TARGET_PAGE;
+  } else {
+    err.classList.add('show');
+    btn.disabled = false;
+    btn.textContent = 'Verify & continue';
+    document.getElementById('pw').select();
+  }
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="robots" content="noindex, nofollow">
+<meta charset="UTF-8">
+<script>
+  // Soft session-check: bounces visitors back to the gate if they
+  // haven't authenticated in this browser session. This is a deterrent,
+  // not security — use Cloudflare Access at the platform level for real protection.
+  if (!sessionStorage.getItem('mfi_auth')) {
+    window.location.replace('./');
+  }
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mourne AONB Fire Intelligence Map — Camera Siting Analysis (v3)</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  html, body { margin: 0; padding: 0; height: 100%;
+               font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+  #map { position: absolute; top: 0; bottom: 0; left: 0; right: 0; }
+
+  .info-panel {
+    position: absolute; top: 12px; left: 12px; z-index: 1000;
+    background: rgba(255,255,255,0.96); padding: 14px 16px; border-radius: 8px;
+    box-shadow: 0 2px 12px rgba(0,0,0,0.15);
+    max-width: 360px; font-size: 13px; line-height: 1.45;
+  }
+  .info-panel h2 { margin: 0 0 6px; font-size: 15px; }
+  .info-panel p  { margin: 6px 0; }
+  .info-panel small { color: #666; }
+
+  .legend {
+    position: absolute; bottom: 24px; left: 12px; z-index: 1000;
+    background: rgba(255,255,255,0.96); padding: 10px 14px; border-radius: 8px;
+    box-shadow: 0 2px 12px rgba(0,0,0,0.15);
+    font-size: 12px; line-height: 1.7;
+    max-width: 290px;
+  }
+  .legend h3 { margin: 0 0 4px; font-size: 13px; }
+  .swatch { display: inline-block; width: 14px; height: 14px; border-radius: 50%;
+            margin-right: 6px; vertical-align: middle; border: 2px solid; }
+  .swatch-sm { display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+            margin-right: 6px; vertical-align: middle; }
+  .legend-arrow { display: inline-block; width: 30px; height: 0;
+            border-top: 2px solid #888; vertical-align: middle; margin-right: 4px;
+            position: relative; top: -3px; }
+  .legend-arrow::after { content: ''; position: absolute; right: -2px; top: -4px;
+            border-left: 6px solid #888; border-top: 4px solid transparent;
+            border-bottom: 4px solid transparent; }
+
+  .leaflet-popup-content { font-size: 13px; line-height: 1.5; max-width: 360px; }
+  .leaflet-popup-content h3 { margin: 0 0 6px; font-size: 14px; }
+  .leaflet-popup-content .meta { color: #555; font-size: 12px; }
+  .leaflet-popup-content .verdict { font-weight: 600; padding: 4px 8px; border-radius: 4px;
+                                     display: inline-block; margin: 4px 0; font-size: 12px; }
+  .v-active   { background: #ffe0e0; color: #b00020; }
+  .v-priority { background: #fff1d6; color: #a05a00; }
+  .v-remote   { background: #fff8d6; color: #6b5200; }
+  .v-historic { background: #d6ecff; color: #003a6b; }
+  .v-bonfire  { background: #efe2ff; color: #4a2680; }
+  .leaflet-popup-content ul { margin: 6px 0; padding-left: 18px; }
+  .leaflet-popup-content li { margin: 2px 0; }
+
+  .arrow-head {
+    width: 0; height: 0;
+    border-left: 5px solid transparent;
+    border-right: 5px solid transparent;
+    border-bottom: 8px solid #555;
+    transform-origin: 50% 50%;
+  }
+  .event-tooltip {
+    background: rgba(255,255,255,0.95); border: 1px solid #888;
+    padding: 2px 6px; border-radius: 3px; font-size: 11px;
+  }
+  .prediction-marker {
+    background: rgba(255, 0, 130, 0.15);
+    border: 2px dashed #d4006e;
+    border-radius: 50%;
+  }
+  .prediction-target {
+    width: 22px; height: 22px;
+    color: #d4006e;
+    font-size: 22px;
+    line-height: 22px;
+    text-align: center;
+    text-shadow: 0 0 3px white, 0 0 6px white;
+    font-weight: bold;
+  }
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<div class="info-panel">
+  <h2>Mourne AONB Fire Intelligence (v3)</h2>
+  <p>16 zones, 40 distinct fire events, 2016 → April 2026.<br>
+     Source: NASA FIRMS (MODIS, VIIRS S-NPP/NOAA-20).</p>
+  <p><small>Larger circles = recurring zones. Small dots = event origins. Arrows = downwind spread. <strong>Pink ⌖ markers</strong> = predicted next-target zones based on fuel state, recurrence interval, and access patterns. Click anything for analysis.</small></p>
+</div>
+
+<div class="legend">
+  <h3>Recurring zones (cluster centroids)</h3>
+  <div><span class="swatch" style="background:#ff2d2d; border-color:#a00;"></span>Burning now (Apr 2026)</div>
+  <div><span class="swatch" style="background:#ff8c00; border-color:#b85e00;"></span>Recurring — camera priority</div>
+  <div><span class="swatch" style="background:#ffd000; border-color:#a08600;"></span>Recurring — remote/inaccessible</div>
+  <div><span class="swatch" style="background:#3d9bff; border-color:#1a5dab;"></span>Historical single events</div>
+  <div><span class="swatch" style="background:#9e69d6; border-color:#5e3aa0;"></span>Seasonal bonfire sites (not arson)</div>
+
+  <h3 style="margin-top:8px;">Predicted next targets</h3>
+  <div><span style="display:inline-block;width:14px;height:14px;border:2px dashed #d4006e;background:rgba(255,0,130,0.18);border-radius:50%;margin-right:6px;vertical-align:middle;"></span>Predicted ignition zone (next 1–3 yrs)</div>
+
+  <h3 style="margin-top:8px;">Fire events</h3>
+  <div><span class="swatch-sm" style="background:#222;"></span>Event origin (earliest detection)</div>
+  <div><span class="legend-arrow"></span>Spread vector (downwind)</div>
+
+  <h3 style="margin-top:8px;">Reference</h3>
+  <div>Dashed circles = ±500m FIRMS uncertainty</div>
+  <div>Black squares = car parks / access points</div>
+</div>
+
+<script>
+const map = L.map('map').setView([54.16, -6.00], 11);
+
+const osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  attribution: '© OpenStreetMap', maxZoom: 19
+}).addTo(map);
+const sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+  attribution: 'Tiles © Esri', maxZoom: 19
+});
+const topo = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
+  attribution: 'Map data: © OSM, SRTM | © OpenTopoMap', maxZoom: 17
+});
+
+const clusters = [
+  { id:12, lat:54.15503, lon:-5.90950, det:62, years:1, night:0.73, maxFrp:66.25,
+    cat:'active', name:'Upper Annalong Valley / Slievelamagan',
+    period:'26–28 April 2026 (active)',
+    notes:'NIFRS confirmed: deliberate ignition. Fire spread WEST from origin (54.156, -5.903), implying easterly winds — source on EAST side, consistent with NIFRS naming Ballagh Road as ignition point.',
+    accessPts:['Bloody Bridge CP','Carrick Little CPs','Dunnywater Gate','Annalong Wood'] },
+  { id:13, lat:54.14009, lon:-6.11150, det:19, years:1, night:0.47, maxFrp:38.16,
+    cat:'active', name:'North of Hilltown / Sandbank Road',
+    period:'26–27 April 2026 (active)',
+    notes:'Active at time of writing. Spread south from origin — wind from north. Within 1km of Hen Mountain CP and Sandbank Road frontage.',
+    accessPts:['Hen Mountain CP','Leitrim Lodge CP','Sandbank Road lay-bys'] },
+  { id:14, lat:54.12577, lon:-6.12381, det:14, years:1, night:0.43, maxFrp:15.40,
+    cat:'active', name:'South Mournes / Hilltown approach',
+    period:'28 April 2026 (active)',
+    notes:'Third ignition in 48 hours, ~2km south of Sandbank fire. Multiple ignitions across same weekend = arson signature.',
+    accessPts:['Sandbank Road','Yellow Water','Rostrevor approach'] },
+
+  { id:8, lat:54.16452, lon:-6.10391, det:27, years:2, night:0.56, maxFrp:28.74,
+    cat:'priority', name:'Sandbank Road corridor (mobile)',
+    period:'March 2022 (×2) + April 2026',
+    notes:'⚠ 3 events span ~1.7km along Sandbank Rd at the same longitude — origins at 54.170, 54.154, 54.160. This is a MOBILE pattern (drive-by ignitions from different lay-bys), not a single-spot target. Recommend ANPR camera at south end of Sandbank Rd where it joins the B27 — covers all entries/exits.',
+    accessPts:['Hen Mountain CP','Leitrim Lodge CP','Sandbank Rd / B27 junction (ANPR)'] },
+  { id:11, lat:54.16367, lon:-5.88797, det:5, years:2, night:1.00, maxFrp:28.38,
+    cat:'priority', name:'Ballagh Rd / Annalong head',
+    period:'March 2022 + April 2026',
+    notes:'★ HIGHEST-PRECISION TARGET. Two events 4 years apart, origins 130m apart at 54.16318/-5.88898 (2022) and 54.16400/-5.88730 (2026). 100% night detections. NIFRS confirmed Ballagh Road as the named source for the deliberate Saturday ignition. Single trail camera covering this spot would catch the next event.',
+    accessPts:['Bloody Bridge CP (~2km NE)','Ballagh Road lay-bys'] },
+  { id:15, lat:54.16701, lon:-6.12112, det:4, years:2, night:0.75, maxFrp:8.70,
+    cat:'priority', name:'Sandbank Rd / Leitrim Lodge',
+    period:'March 2022 + April 2026',
+    notes:'★ HIGH-PRECISION TARGET. Two events 4 years apart, origins 140m apart at 54.16720/-6.11960 (2022) and 54.16695/-6.12162 (2026). ~280m east of Leitrim Lodge CP. Stationary repeat-ignition spot, good for trail camera.',
+    accessPts:['Leitrim Lodge CP (~280m W)','Sandbank Road'] },
+
+  { id:6, lat:54.16800, lon:-5.99978, det:151, years:2, night:0.38, maxFrp:135.50,
+    cat:'remote', name:'Central high Mournes (downwind spread)',
+    period:'April 2020 + April 2025',
+    notes:'Largest cluster but both events show NW/NNE spread — these are not the ignition point but the burn-AREA centroid. Wind during both events was S/SW. Actual ignition almost certainly to the south — the 2020 event origin at 54.155/-6.010 sits very close to upper Banns Road. Worth ground-truthing.',
+    accessPts:['Banns Road CP (south)','Ott CP (north)'] },
+  { id:3, lat:54.17579, lon:-5.90630, det:63, years:3, night:0.56, maxFrp:14.30,
+    cat:'remote', name:'South flanks of Donard / Commedagh',
+    period:'June 2018 → April 2025',
+    notes:'3 events across years, origins span 700m. All show WESTWARD spread — easterly winds during fires. Sources are on the eastern edge: 2018 origin at 54.172/-5.882 sits very close to Bloody Bridge.',
+    accessPts:['Bloody Bridge CP','Glen River trailhead'] },
+
+  { id:9, lat:54.18054, lon:-6.07887, det:43, years:1, night:1.00, maxFrp:16.60,
+    cat:'historic', name:'Pigeon Rock / Spelga (March 2022)',
+    period:'23–28 March 2022',
+    notes:'Major March 2022 fire. Two distinct ignition events 4 days apart: 23 Mar at 54.184/-6.083 (Spelga side, spread SSE), 27 Mar at 54.177/-6.076 (further south, spread E). Both 100% night. Possibly same person re-igniting after first burn was extinguished.',
+    accessPts:['Spelga Dam CP','Ott CP'] },
+  { id:10, lat:54.10554, lon:-6.12066, det:15, years:1, night:0.00, maxFrp:53.30,
+    cat:'historic', name:'South Mournes foothills',
+    period:'23 March 2022 (single afternoon)',
+    notes:'Single daytime event, short duration. Likely an agricultural burn that escaped, or large bonfire.',
+    accessPts:[] },
+  { id:2, lat:54.29283, lon:-5.97655, det:14, years:1, night:0.21, maxFrp:49.17,
+    cat:'historic', name:'Castlewellan / Drumkeeragh (2018 drought)',
+    period:'June – July 2018 (4 separate ignitions)',
+    notes:'Note: this zone is ~2km from your home. 4 separate events during the 2018 drought summer. Not necessarily arson — that summer\'s heatwave caused many spontaneous and accidental fires across NI.',
+    accessPts:[] },
+  { id:7, lat:54.19720, lon:-6.01923, det:5, years:1, night:0.00, maxFrp:8.89,
+    cat:'historic', name:'Trassey / Hare\'s Gap',
+    period:'1 June 2020 (single day, daytime)',
+    notes:'Single daytime event. Likely controlled burn or accidental.',
+    accessPts:['Trassey CP','Happy Valley CP'] },
+  { id:5, lat:54.20855, lon:-6.01384, det:6, years:2, night:0.00, maxFrp:14.72,
+    cat:'historic', name:'Trassey area, daytime burning',
+    period:'April 2020 + April 2026',
+    notes:'100% daytime, low FRP. Pattern more consistent with permitted heather/grass burning than arson.',
+    accessPts:['Trassey CP','Happy Valley CP'] },
+
+  { id:1, lat:54.25931, lon:-5.85045, det:17, years:6, night:1.00, maxFrp:3.03,
+    cat:'bonfire', name:'Tyrella area — annual Twelfth bonfire',
+    period:'2016, 2017, 2018, 2019 (×2), 2024, 2025 — every 12 July',
+    notes:'NOT ARSON. Every detection is on or around 12 July at 01:00–03:00 UTC, recurring across 6+ years. This is an Eleventh Night bonfire. Low FRP (max 3 MW), short duration, perfectly seasonal. Worth flagging in any deliverable so investigators don\'t waste time on it.',
+    accessPts:[] },
+  { id:0, lat:54.23781, lon:-5.86961, det:6, years:4, night:1.00, maxFrp:2.24,
+    cat:'bonfire', name:'Murlough/Dundrum — seasonal bonfires',
+    period:'2016–2019, mixed dates (Jul 12, Dec 31, etc.)',
+    notes:'NOT ARSON. Multiple cultural bonfire occasions including Twelfth Night and New Year. Same fingerprint as cluster 1: low FRP, all night, recurring.',
+    accessPts:[] },
+  { id:4, lat:54.05646, lon:-6.00817, det:6, years:3, night:1.00, maxFrp:1.63,
+    cat:'bonfire', name:'Kilkeel area — annual Twelfth bonfire',
+    period:'2019, 2024, 2025 — every 12 July',
+    notes:'NOT ARSON. Same Twelfth Night signature: detections every 12 July ~02:00 UTC. Very low FRP (max 1.6 MW), short duration.',
+    accessPts:[] },
+];
+
+const events = [
+  { eid:'C1-E1', cid:1, lat:54.25993, lon:-5.84742, time:'2016-07-12 01:56', n:null },
+  { eid:'C1-E2', cid:1, lat:54.25964, lon:-5.84906, time:'2017-07-12 01:11', n:null },
+  { eid:'C1-E3', cid:1, lat:54.25994, lon:-5.84986, time:'2018-07-12 02:08', n:null },
+  { eid:'C1-E4', cid:1, lat:54.25965, lon:-5.84878, time:'2019-07-07 02:58', n:null },
+  { eid:'C1-E5', cid:1, lat:54.26147, lon:-5.85165, time:'2019-07-12 02:14', n:null },
+  { eid:'C1-E6', cid:1, lat:54.25884, lon:-5.85007, time:'2024-07-12 02:33', n:null },
+  { eid:'C1-E7', cid:1, lat:54.25724, lon:-5.85312, time:'2025-07-12 01:26', n:6,  spreadM:148.7, spreadCompass:'NNE', spreadBearing:22 },
+
+  { eid:'C0-E1', cid:0, lat:54.23620, lon:-5.86577, time:'2016-06-05 03:30', n:null },
+  { eid:'C0-E2', cid:0, lat:54.23784, lon:-5.86917, time:'2017-09-08 03:05', n:null },
+  { eid:'C0-E3', cid:0, lat:54.23972, lon:-5.87087, time:'2017-12-31 02:27', n:null },
+  { eid:'C0-E4', cid:0, lat:54.23915, lon:-5.87194, time:'2018-07-12 02:08', n:null },
+  { eid:'C0-E5', cid:0, lat:54.23775, lon:-5.87414, time:'2019-07-12 02:14', n:null },
+
+  { eid:'C2-E1', cid:2, lat:54.29014, lon:-5.97046, time:'2018-06-06 12:22', n:null },
+  { eid:'C2-E2', cid:2, lat:54.29366, lon:-5.97739, time:'2018-06-27 11:39', n:10, spreadM:111.6, spreadCompass:'SSE', spreadBearing:157 },
+  { eid:'C2-E3', cid:2, lat:54.29432, lon:-5.98010, time:'2018-06-30 02:33', n:null },
+  { eid:'C2-E4', cid:2, lat:54.29811, lon:-5.98081, time:'2018-07-14 13:00', n:null },
+
+  { eid:'C3-E1', cid:3, lat:54.17246, lon:-5.88216, time:'2018-06-30 11:32', n:null },
+  { eid:'C3-E2', cid:3, lat:54.17947, lon:-5.89556, time:'2021-04-23 01:17', n:23, spreadM:391.8, spreadCompass:'W', spreadBearing:270 },
+  { eid:'C3-E3', cid:3, lat:54.17394, lon:-5.89617, time:'2025-04-07 01:24', n:38, spreadM:931.7, spreadCompass:'W', spreadBearing:270 },
+
+  { eid:'C4-E1', cid:4, lat:54.05620, lon:-6.01051, time:'2019-07-12 03:05', n:null },
+  { eid:'C4-E2', cid:4, lat:54.05894, lon:-6.00885, time:'2024-07-12 02:33', n:null },
+  { eid:'C4-E3', cid:4, lat:54.05613, lon:-6.00727, time:'2025-07-12 01:26', n:4,  spreadM:26.7,  spreadCompass:'SSW', spreadBearing:202 },
+
+  { eid:'C5-E1', cid:5, lat:54.21126, lon:-6.01271, time:'2020-04-13 12:30', n:null },
+  { eid:'C5-E2', cid:5, lat:54.20686, lon:-6.01406, time:'2026-04-25 13:23', n:null },
+
+  { eid:'C6-E1', cid:6, lat:54.15507, lon:-6.00980, time:'2020-04-25 10:57', n:30,  spreadM:227.6, spreadCompass:'NW',  spreadBearing:315 },
+  { eid:'C6-E2', cid:6, lat:54.16549, lon:-5.99917, time:'2025-04-05 21:26', n:121, spreadM:617.4, spreadCompass:'NNE', spreadBearing:22 },
+
+  { eid:'C7-E1', cid:7, lat:54.19659, lon:-6.01889, time:'2020-06-01 12:11', n:5,   spreadM:71.5,  spreadCompass:'NNW', spreadBearing:337 },
+
+  { eid:'C8-E1', cid:8, lat:54.16955, lon:-6.10494, time:'2022-03-06 13:33', n:null },
+  { eid:'C8-E2', cid:8, lat:54.15421, lon:-6.10250, time:'2022-03-28 22:13', n:null },
+  { eid:'C8-E3', cid:8, lat:54.15960, lon:-6.10569, time:'2026-04-26 04:36', n:20,  spreadM:711.2, spreadCompass:'N',   spreadBearing:0 },
+
+  { eid:'C9-E1', cid:9, lat:54.18402, lon:-6.08325, time:'2022-03-23 01:05', n:27,  spreadM:164.8, spreadCompass:'SSE', spreadBearing:157 },
+  { eid:'C9-E2', cid:9, lat:54.17695, lon:-6.07591, time:'2022-03-27 21:30', n:16,  spreadM:201.9, spreadCompass:'E',   spreadBearing:90 },
+
+  { eid:'C10-E1', cid:10, lat:54.10528, lon:-6.11955, time:'2022-03-23 11:46', n:15, spreadM:77.8, spreadCompass:'WNW', spreadBearing:292 },
+
+  { eid:'C11-E1', cid:11, lat:54.16318, lon:-5.88898, time:'2022-03-24 04:07', n:null },
+  { eid:'C11-E2', cid:11, lat:54.16400, lon:-5.88730, time:'2026-04-26 03:15', n:null },
+
+  { eid:'C12-E1', cid:12, lat:54.15566, lon:-5.90345, time:'2026-04-26 11:42', n:62, spreadM:400.3, spreadCompass:'W',   spreadBearing:270 },
+  { eid:'C13-E1', cid:13, lat:54.14585, lon:-6.11296, time:'2026-04-26 13:01', n:19, spreadM:648.2, spreadCompass:'S',   spreadBearing:180 },
+  { eid:'C14-E1', cid:14, lat:54.12526, lon:-6.12230, time:'2026-04-28 01:13', n:14, spreadM:113.8, spreadCompass:'WNW', spreadBearing:292 },
+
+  { eid:'C15-E1', cid:15, lat:54.16720, lon:-6.11960, time:'2022-03-06 13:33', n:null },
+  { eid:'C15-E2', cid:15, lat:54.16695, lon:-6.12162, time:'2026-04-28 01:13', n:null },
+];
+
+const accessPoints = [
+  { name:'Hen Mountain Car Park',   addr:'33 Sandbank Rd, Hilltown',  lat:54.18399, lon:-6.11177,
+    note:'Sandbank Road frontage. Adjacent to clusters 13, 15, 8.' },
+  { name:'Leitrim Lodge Car Park',  addr:'Sandbank Rd',                lat:54.16466, lon:-6.12646,
+    note:'~280m WEST of cluster 15 origin points. Near-perfect siting for camera covering the recurring spot.' },
+  { name:'Carrick Little (Slieve Binnian)', addr:'74 Oldtown Rd, Annalong', lat:54.12876, lon:-5.94339,
+    note:'Main south access into Annalong Valley.' },
+  { name:'Carrick Little Top Car Park', addr:'Newry BT34 4RQ', lat:54.13470, lon:-5.94155,
+    note:'Upper of the Carrick Little parks.' },
+  { name:'Oldtown Carpark',         addr:'81 Oldtown Rd, Annalong',    lat:54.12774, lon:-5.94173,
+    note:'Privately run by James — likely cooperative.' },
+  { name:'Dunnywater Gate',         addr:'Newry BT34 4RL',             lat:54.13204, lon:-5.92354,
+    note:'Forestry gate. Key access to east side of Annalong Valley.' },
+  { name:'Annalong Wood',           addr:'Newry BT34',                  lat:54.14306, lon:-5.93935,
+    note:'Forest entrance with parking.' },
+  { name:'Bloody Bridge Car Park',  addr:'67 Ballagh Rd, Newcastle',   lat:54.17465, lon:-5.87382,
+    note:'★ PRIORITY: ~2km NE of cluster 11 origins. On Ballagh Rd which NIFRS named as deliberate-ignition source.' },
+  { name:'Trassey Car Park',        addr:'Trassey Rd, Newcastle',      lat:54.21496, lon:-5.99046,
+    note:'North access to high Mournes.' },
+  { name:'Happy Valley Car Park',   addr:'76 Trassey Rd',              lat:54.20007, lon:-6.01985,
+    note:'Small lay-by chokepoint on Trassey Rd.' },
+  { name:'Ott Car Park',            addr:'Slievenaman Rd',             lat:54.18375, lon:-6.04017,
+    note:'Slievenaman Rd frontage. Covers approach to clusters 6 and 9.' },
+  { name:'Spelga Dam Car Park',     addr:'Newry BT34 5XL',             lat:54.17922, lon:-6.05843,
+    note:'Major car park near cluster 9 (March 2022 fire site).' },
+  { name:'Banns Road Car Park',     addr:'Moyad Rd',                    lat:54.12573, lon:-6.03606,
+    note:'~700m W of cluster 6 2020-event origin.' },
+  { name:'Silent Valley',           addr:'Head Rd, Ballymartin',       lat:54.12201, lon:-6.00320,
+    note:'Gated formal entrance — operated by NI Water.' },
+  { name:'Yellow Water Picnic Site', addr:'Newtown Rd, Rostrevor',     lat:54.13513, lon:-6.15153,
+    note:'Forest Service NI site. Western edge.' },
+  { name:'Crocknafeola Forest',     addr:'Moyad Rd, Kilkeel',          lat:54.13035, lon:-6.04650,
+    note:'Forestry entrance. Already a problem area for trespass per reviews.' },
+  { name:'Mourne Park (Woodland Trust)', addr:'228 Newry Rd, Kilkeel', lat:54.07797, lon:-6.04993,
+    note:'Privately owned — Woodland Trust likely cooperative.' },
+];
+
+// ---------- predicted next-target zones ----------
+// Each prediction includes a probability tier, reasoning, and recommended action.
+// Predictions are based on:
+//  (a) Recurrence pattern of historical events
+//  (b) Fuel state — gorse/heather takes ~3 years to recover post-burn
+//  (c) Proximity to confirmed access patterns
+//  (d) Adjacency to known recurring spots that just burnt
+const predictions = [
+  // TIER 1 — Very high confidence (1–3 year window)
+  { id:'P1', lat:54.16400, lon:-5.88730, radius:300, tier:1,
+    name:'Ballagh Rd / Annalong head — adjacent unburnt fuel',
+    timing:'Next 1–3 fire seasons (March–April 2027–2029)',
+    reasoning:'Cluster 11 spot was lit in March 2022 AND April 2026 (4 years apart). Now that the immediate spot has just burnt, gorse fuel will not recover for ~3 years. The pattern strongly suggests the responsible party will move 100–500m along Ballagh Road to adjacent unburnt ground for the next ignition. Watch the band of unburnt gorse 200m north-east and south-west of this point.',
+    confidence:'High — pattern repetition + fuel argument' },
+
+  { id:'P2', lat:54.16695, lon:-6.12162, radius:300, tier:1,
+    name:'Sandbank Rd / Leitrim Lodge — adjacent unburnt fuel',
+    timing:'Next 1–3 fire seasons (March–April 2027–2029)',
+    reasoning:'Cluster 15 spot was lit in March 2022 AND April 2026 (4 years apart). Same logic as P1: fuel-recovery argument plus established recurrence. Adjacent unburnt sections of Sandbank Road frontage 100–400m N and S of this point most likely.',
+    confidence:'High — pattern repetition + fuel argument' },
+
+  // TIER 2 — Likely (next major fire-weather window)
+  { id:'P3', lat:54.18054, lon:-6.08325, radius:500, tier:2,
+    name:'Pigeon Rock / Spelga area — fuel fully recovered',
+    timing:'March 2027 onwards',
+    reasoning:'Cluster 9 burnt heavily over 23–28 March 2022 (the previous big Mourne fire event). Gorse/heather will be 5+ years recovered by March 2027 — fully ready to burn. The 2022 ignition pattern showed two separate ignition points 4 days apart, suggesting the same person re-igniting after suppression. Spelga Dam and Ott car parks both within easy walking distance.',
+    confidence:'Medium-high — large fuel-recovered area, easy access' },
+
+  { id:'P4', lat:54.15507, lon:-6.00980, radius:500, tier:2,
+    name:'Upper Banns Road area — fuel fully recovered',
+    timing:'March 2027 onwards',
+    reasoning:'Cluster 6 first burnt at this exact origin in April 2020 — fuel will be 7+ years recovered by spring 2027. The 2025 cluster 6 event ignited 1.3km north so this specific spot has not burnt since 2020. Banns Road CP is ~700m west — vehicle access is straightforward.',
+    confidence:'Medium-high — fuel-recovered + historical match' },
+
+  // TIER 3 — Watch zones (mobile patterns / corridor risk)
+  { id:'P5', lat:54.17500, lon:-6.10500, radius:600, tier:3,
+    name:'Sandbank Rd corridor — northern unburnt section',
+    timing:'Next dry spell, possibly remaining 2026 season',
+    reasoning:'Cluster 8 shows a mobile arsonist pattern with 3 events spread along ~1.7km of Sandbank Rd. The southern half has now burnt in 2026; the section between Hen Mountain CP and Cluster 8 northernmost origin still has unburnt fuel. If the same actor re-offends within season they will likely move here. ANPR coverage of Sandbank Rd / B27 junction is the recommended response.',
+    confidence:'Medium — mobile pattern means broad zone' },
+
+  { id:'P6', lat:54.13800, lon:-5.91500, radius:600, tier:3,
+    name:'Carrick Little / Annalong Valley south',
+    timing:'Next dry spell, possibly remaining 2026 season',
+    reasoning:'Cluster 12 (active fire this weekend) has consumed fuel on the west side of upper Annalong. Fuel south of the burn area, around the Carrick Little CPs and approach roads, remains unburnt and is the obvious adjacent target if the same actor re-offends.',
+    confidence:'Medium — adjacency argument' },
+
+  // TIER 4 — Lower confidence but worth noting
+  { id:'P7', lat:54.18402, lon:-6.08325, radius:400, tier:4,
+    name:'Trassey corridor (April pattern)',
+    timing:'Spring (March–April) any year',
+    reasoning:'Cluster 5 has lit twice (April 2020 and April 2026) but always daytime — pattern more consistent with permitted heather burning escapes than arson. Worth flagging as a fire-season watch zone but lower priority for camera deployment.',
+    confidence:'Low — likely accidental/agricultural' },
+];
+
+const colors = {
+  active:   { fill:'#ff2d2d', stroke:'#a00000', dot:'#a00000', label:'BURNING NOW' },
+  priority: { fill:'#ff8c00', stroke:'#b85e00', dot:'#7a3e00', label:'RECURRING — PRIORITY' },
+  remote:   { fill:'#ffd000', stroke:'#a08600', dot:'#7a6600', label:'RECURRING — REMOTE' },
+  historic: { fill:'#3d9bff', stroke:'#1a5dab', dot:'#0e3a6b', label:'HISTORICAL ONE-OFF' },
+  bonfire:  { fill:'#9e69d6', stroke:'#5e3aa0', dot:'#3e2570', label:'SEASONAL BONFIRE' },
+};
+const verdictClass = {
+  active:'v-active', priority:'v-priority', remote:'v-remote',
+  historic:'v-historic', bonfire:'v-bonfire'
+};
+const clusterById = {};
+clusters.forEach(c => clusterById[c.id] = c);
+
+function radiusFor(det) { return Math.max(8, Math.min(28, Math.sqrt(det) * 2.5)); }
+function oppositeCompass(c) {
+  const m = { N:'S', NNE:'SSW', NE:'SW', ENE:'WSW', E:'W', ESE:'WNW',
+              SE:'NW', SSE:'NNW', S:'N', SSW:'NNE', SW:'NE', WSW:'ENE',
+              W:'E', WNW:'ESE', NW:'SE', NNW:'SSE' };
+  return m[c] || '';
+}
+
+const layers = {
+  active:      L.layerGroup(),
+  priority:    L.layerGroup(),
+  remote:      L.layerGroup(),
+  historic:    L.layerGroup(),
+  bonfire:     L.layerGroup(),
+  predictions: L.layerGroup(),
+  uncertainty: L.layerGroup(),
+  events:      L.layerGroup(),
+  spread:      L.layerGroup(),
+  access:      L.layerGroup(),
+};
+
+// ---------- predictions: render before clusters so they sit underneath ----------
+const tierColor = {
+  1: { fill:'rgba(212,0,110,0.20)', stroke:'#d4006e', label:'TIER 1 — Very high confidence' },
+  2: { fill:'rgba(212,0,110,0.14)', stroke:'#d4006e', label:'TIER 2 — Likely (next major window)' },
+  3: { fill:'rgba(212,0,110,0.10)', stroke:'#d4006e', label:'TIER 3 — Watch zone' },
+  4: { fill:'rgba(212,0,110,0.06)', stroke:'#d4006e', label:'TIER 4 — Lower confidence' },
+};
+
+predictions.forEach(p => {
+  const t = tierColor[p.tier];
+  // shaded zone of predicted ignition
+  L.circle([p.lat, p.lon], {
+    radius: p.radius,
+    color: t.stroke,
+    weight: 2,
+    dashArray: '6 4',
+    fillColor: t.fill,
+    fillOpacity: 1,
+  }).addTo(layers.predictions);
+
+  // crosshair marker at centre
+  const targetIcon = L.divIcon({
+    className: '',
+    html: '<div class="prediction-target">⌖</div>',
+    iconSize: [22, 22], iconAnchor: [11, 11]
+  });
+  L.marker([p.lat, p.lon], { icon: targetIcon })
+    .bindPopup(`
+      <h3>Predicted target: ${p.name}</h3>
+      <span class="verdict" style="background:#ffe0ee;color:#9a004e;">${t.label}</span>
+      <div class="meta" style="margin-top:6px;">
+        Predicted timing: <strong>${p.timing}</strong><br>
+        Confidence basis: <em>${p.confidence}</em><br>
+        Centre: ${p.lat.toFixed(5)}, ${p.lon.toFixed(5)} • Radius: ${p.radius}m
+      </div>
+      <p>${p.reasoning}</p>
+      <p style="font-size:11px;color:#666;border-top:1px solid #ddd;padding-top:6px;margin-top:8px;">
+        ⚠ Predictions are analytical inferences from past patterns, not forecasts.
+        Past behaviour does not guarantee future events occur in these zones.
+      </p>
+    `, { maxWidth: 380 })
+    .bindTooltip(`${p.id}: ${p.name}`, { className: 'event-tooltip', direction: 'top' })
+    .addTo(layers.predictions);
+});
+
+clusters.forEach(c => {
+  const col = colors[c.cat];
+  L.circle([c.lat, c.lon], {
+    radius: 500, color: col.stroke, weight: 1, dashArray: '4 4',
+    fillOpacity: 0.04, fillColor: col.fill,
+  }).addTo(layers.uncertainty);
+
+  const marker = L.circleMarker([c.lat, c.lon], {
+    radius: radiusFor(c.det),
+    fillColor: col.fill, color: col.stroke,
+    weight: 2, fillOpacity: 0.5,
+  });
+  const accessHTML = c.accessPts && c.accessPts.length
+    ? `<p><strong>Likely access:</strong></p><ul>${c.accessPts.map(a=>`<li>${a}</li>`).join('')}</ul>`
+    : '';
+  marker.bindPopup(`
+    <h3>Zone ${c.id} — ${c.name}</h3>
+    <span class="verdict ${verdictClass[c.cat]}">${col.label}</span>
+    <div class="meta">
+      <strong>${c.det}</strong> total detections • <strong>${c.years}</strong> year(s)<br>
+      Night fraction: <strong>${(c.night*100).toFixed(0)}%</strong> • Max FRP: ${c.maxFrp} MW<br>
+      Period: ${c.period}<br>
+      Centroid: ${c.lat.toFixed(4)}, ${c.lon.toFixed(4)}
+    </div>
+    <p>${c.notes}</p>
+    ${accessHTML}
+  `, { maxWidth: 380 });
+  marker.addTo(layers[c.cat]);
+});
+
+events.forEach(e => {
+  const parent = clusterById[e.cid];
+  const col    = colors[parent.cat];
+
+  const dot = L.circleMarker([e.lat, e.lon], {
+    radius: 4, fillColor: col.dot, color: '#fff',
+    weight: 1, fillOpacity: 0.95,
+  });
+  let body = `<h3>Event ${e.eid}</h3>
+    <div class="meta">
+      Zone ${e.cid} (${parent.name})<br>
+      Origin (earliest detection): ${e.lat.toFixed(5)}, ${e.lon.toFixed(5)}<br>
+      First seen: ${e.time} UTC
+    </div>`;
+  if (e.n) {
+    body += `<div class="meta" style="margin-top:6px;">
+      Detections: ${e.n} • Spread: ${e.spreadM}m ${e.spreadCompass}<br>
+      Wind during fire was from the <strong>${oppositeCompass(e.spreadCompass)}</strong> →
+      ignition source likely just upwind of this point.
+    </div>`;
+  }
+  dot.bindPopup(body, { maxWidth: 320 });
+  dot.bindTooltip(`${e.eid} • ${e.time.split(' ')[0]}`, { className: 'event-tooltip', direction: 'top' });
+  dot.addTo(layers.events);
+
+  if (e.spreadM && e.spreadM > 50 && e.spreadBearing != null) {
+    const R = 6371000;
+    const brg = e.spreadBearing * Math.PI / 180;
+    const φ1 = e.lat * Math.PI / 180, λ1 = e.lon * Math.PI / 180;
+    const d = e.spreadM / R;
+    const φ2 = Math.asin(Math.sin(φ1)*Math.cos(d) + Math.cos(φ1)*Math.sin(d)*Math.cos(brg));
+    const λ2 = λ1 + Math.atan2(Math.sin(brg)*Math.sin(d)*Math.cos(φ1), Math.cos(d)-Math.sin(φ1)*Math.sin(φ2));
+    const endLat = φ2 * 180 / Math.PI;
+    const endLon = λ2 * 180 / Math.PI;
+
+    L.polyline([[e.lat, e.lon],[endLat, endLon]], {
+      color: col.dot, weight: 2, opacity: 0.55, dashArray: '5 3',
+    }).addTo(layers.spread);
+
+    const arrow = L.divIcon({
+      className: '',
+      html: `<div class="arrow-head" style="border-bottom-color:${col.dot};
+              transform: translate(-5px,-4px) rotate(${e.spreadBearing}deg);"></div>`,
+      iconSize: [10, 10], iconAnchor: [5, 4]
+    });
+    L.marker([endLat, endLon], { icon: arrow, interactive: false }).addTo(layers.spread);
+  }
+});
+
+const accessIcon = L.divIcon({
+  className: 'access-pin',
+  html: '<div style="width:12px;height:12px;background:#222;border:2px solid white;transform:rotate(45deg);box-shadow:0 1px 3px rgba(0,0,0,0.4);"></div>',
+  iconSize: [14, 14], iconAnchor: [7, 7]
+});
+accessPoints.forEach(a => {
+  L.marker([a.lat, a.lon], { icon: accessIcon })
+    .bindPopup(`<h3>${a.name}</h3><div class="meta">${a.addr}</div><p>${a.note}</p>`, { maxWidth: 320 })
+    .addTo(layers.access);
+});
+
+[layers.active, layers.priority, layers.remote, layers.historic, layers.bonfire,
+ layers.predictions, layers.uncertainty, layers.events, layers.spread, layers.access]
+  .forEach(l => l.addTo(map));
+
+const baseMaps = { 'OpenStreetMap': osm, 'Satellite': sat, 'Topographic': topo };
+const overlayMaps = {
+  '🔴 Burning now':                layers.active,
+  '🟠 Priority recurring':        layers.priority,
+  '🟡 Recurring (remote)':        layers.remote,
+  '🔵 Historical one-offs':       layers.historic,
+  '🟣 Seasonal bonfires':         layers.bonfire,
+  '⌖ Predicted next targets':     layers.predictions,
+  '⭕ ±500m uncertainty rings':   layers.uncertainty,
+  '◦ Per-event origins':          layers.events,
+  '➤ Spread vectors':             layers.spread,
+  '◼ Access points':              layers.access,
+};
+L.control.layers(baseMaps, overlayMaps, { collapsed: false, position: 'topright' }).addTo(map);
+L.control.scale({ imperial: false, position: 'bottomright' }).addTo(map);
+</script>
+</body>
+</html>

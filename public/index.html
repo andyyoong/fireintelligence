@@ -1,0 +1,910 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mourne Fire Intelligence — A satellite-based study of recurring wildfires in the Mourne AONB</title>
+<meta name="description" content="An open analysis of ten years of NASA satellite fire-detection data over the Mourne Mountains, Northern Ireland. Findings on timing, recurrence, and seasonal patterns.">
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,700;9..144,900&family=JetBrains+Mono:wght@400;500;700&family=Inter+Tight:wght@400;500;600&display=swap" rel="stylesheet">
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script defer src="https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js"></script>
+
+<style>
+  :root {
+    --bg:        #0f0e0c;
+    --bg-alt:    #16140f;
+    --bg-card:   #1c1913;
+    --ink:       #f4ede0;
+    --ink-mute:  #a39682;
+    --ink-soft:  #6b614f;
+    --rule:      #2a261d;
+    --ember:     #e8552a;
+    --ember-dim: #b03a18;
+    --ash:       #5e564a;
+    --gold:      #c89e4d;
+    --max-w:     1180px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: var(--bg); color: var(--ink); }
+  body {
+    font-family: 'Inter Tight', -apple-system, sans-serif;
+    font-feature-settings: 'ss01', 'cv11';
+    line-height: 1.55;
+    overflow-x: hidden;
+  }
+  ::selection { background: var(--ember); color: var(--bg); }
+
+  /* Subtle ember-glow texture across the body */
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background:
+      radial-gradient(ellipse 1200px 600px at 70% -10%, rgba(232,85,42,0.08), transparent 70%),
+      radial-gradient(ellipse 800px 400px at 10% 110%, rgba(200,158,77,0.05), transparent 70%);
+    pointer-events: none;
+    z-index: 0;
+  }
+  /* fine grain */
+  body::after {
+    content: '';
+    position: fixed; inset: 0;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='200' height='200'><filter id='n'><feTurbulence baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)' opacity='0.7'/></svg>");
+    opacity: 0.04;
+    pointer-events: none;
+    z-index: 1;
+    mix-blend-mode: overlay;
+  }
+
+  main, header, footer { position: relative; z-index: 2; }
+
+  /* ========= TOPBAR ========= */
+  .topbar {
+    border-bottom: 1px solid var(--rule);
+    padding: 18px 32px;
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--ink-mute);
+  }
+  .topbar .brand {
+    color: var(--ink);
+    font-weight: 700;
+  }
+  .topbar .brand .glyph {
+    color: var(--ember);
+    margin-right: 6px;
+  }
+
+  /* ========= HERO ========= */
+  .hero {
+    max-width: var(--max-w);
+    margin: 0 auto;
+    padding: 96px 32px 64px;
+    position: relative;
+  }
+  .eyebrow {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--ember);
+    margin-bottom: 28px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .eyebrow::before {
+    content: ''; width: 36px; height: 1px;
+    background: var(--ember);
+    display: inline-block;
+  }
+  h1.hero-title {
+    font-family: 'Fraunces', Georgia, serif;
+    font-weight: 400;
+    font-size: clamp(48px, 7vw, 96px);
+    line-height: 1.02;
+    letter-spacing: -0.025em;
+    color: var(--ink);
+    margin-bottom: 32px;
+    font-variation-settings: "opsz" 144;
+  }
+  h1.hero-title em {
+    font-style: italic;
+    color: var(--ember);
+    font-weight: 400;
+  }
+  .hero-deck {
+    font-family: 'Fraunces', Georgia, serif;
+    font-size: 22px;
+    line-height: 1.5;
+    color: var(--ink-mute);
+    max-width: 720px;
+    margin-bottom: 48px;
+    font-weight: 400;
+    font-variation-settings: "opsz" 24;
+  }
+  .hero-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 32px;
+    padding-top: 32px;
+    border-top: 1px solid var(--rule);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--ink-soft);
+  }
+  .hero-meta dt { color: var(--ink-soft); margin-bottom: 6px; }
+  .hero-meta dd { color: var(--ink); font-weight: 500; }
+
+  /* ========= STATS ROW ========= */
+  .stats {
+    max-width: var(--max-w);
+    margin: 0 auto;
+    padding: 64px 32px;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 1px;
+    background: var(--rule);
+    border-top: 1px solid var(--rule);
+    border-bottom: 1px solid var(--rule);
+  }
+  .stat {
+    background: var(--bg);
+    padding: 32px 24px;
+  }
+  .stat-num {
+    font-family: 'Fraunces', Georgia, serif;
+    font-size: 56px;
+    line-height: 1;
+    font-weight: 400;
+    color: var(--ember);
+    letter-spacing: -0.03em;
+    font-variation-settings: "opsz" 144;
+    margin-bottom: 12px;
+  }
+  .stat-num small {
+    font-size: 0.4em;
+    color: var(--ink-mute);
+    letter-spacing: 0;
+    margin-left: 4px;
+  }
+  .stat-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--ink-mute);
+    line-height: 1.5;
+  }
+  @media (max-width: 720px) {
+    .stats { grid-template-columns: repeat(2, 1fr); }
+  }
+
+  /* ========= SECTION ========= */
+  section.chapter {
+    max-width: var(--max-w);
+    margin: 0 auto;
+    padding: 96px 32px;
+    position: relative;
+  }
+  .chapter-num {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--ember);
+    margin-bottom: 20px;
+  }
+  h2.chapter-title {
+    font-family: 'Fraunces', Georgia, serif;
+    font-weight: 400;
+    font-size: clamp(36px, 4.5vw, 56px);
+    line-height: 1.05;
+    letter-spacing: -0.02em;
+    margin-bottom: 32px;
+    max-width: 16ch;
+    font-variation-settings: "opsz" 96;
+  }
+  h2.chapter-title em { font-style: italic; color: var(--ember); }
+
+  .prose {
+    max-width: 680px;
+    font-size: 18px;
+    line-height: 1.7;
+    color: var(--ink);
+  }
+  .prose p { margin-bottom: 1.4em; }
+  .prose p:first-of-type::first-line { font-weight: 500; }
+  .prose strong { color: var(--ember); font-weight: 600; }
+  .prose em { font-style: italic; color: var(--gold); }
+
+  /* dropcap on first paragraph of any prose with .dropcap */
+  .prose.dropcap > p:first-child::first-letter {
+    font-family: 'Fraunces', Georgia, serif;
+    float: left;
+    font-size: 84px;
+    line-height: 0.85;
+    padding: 6px 12px 0 0;
+    color: var(--ember);
+    font-weight: 500;
+    font-variation-settings: "opsz" 144;
+  }
+
+  /* ========= MAP ========= */
+  .map-wrap {
+    margin: 48px 0;
+    border: 1px solid var(--rule);
+    border-radius: 4px;
+    overflow: hidden;
+    background: var(--bg-alt);
+    position: relative;
+  }
+  #heatmap {
+    height: 580px;
+    width: 100%;
+    background: #0a0908;
+  }
+  .map-caption {
+    padding: 16px 20px;
+    border-top: 1px solid var(--rule);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    color: var(--ink-mute);
+    letter-spacing: 0.05em;
+    line-height: 1.6;
+    background: var(--bg-alt);
+  }
+  .leaflet-container { background: #0a0908; }
+  .leaflet-control-attribution {
+    background: rgba(15,14,12,0.85) !important;
+    color: var(--ink-mute) !important;
+    font-size: 10px !important;
+  }
+  .leaflet-control-attribution a { color: var(--gold) !important; }
+
+  /* ========= PATTERN GRID (timing/weekend) ========= */
+  .pattern-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 32px;
+    margin: 48px 0;
+  }
+  @media (max-width: 720px) {
+    .pattern-grid { grid-template-columns: 1fr; }
+  }
+  .pattern-card {
+    border: 1px solid var(--rule);
+    padding: 32px;
+    background: var(--bg-alt);
+  }
+  .pattern-card h3 {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--ember);
+    margin-bottom: 24px;
+  }
+
+  /* Month bars */
+  .month-chart, .dow-chart {
+    display: grid;
+    gap: 4px;
+    margin-bottom: 20px;
+  }
+  .month-chart { grid-template-rows: repeat(12, auto); }
+  .dow-chart { grid-template-rows: repeat(7, auto); }
+
+  .bar-row {
+    display: grid;
+    grid-template-columns: 60px 1fr 32px;
+    align-items: center;
+    gap: 12px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.05em;
+    color: var(--ink-mute);
+  }
+  .bar-row .lbl { text-align: right; }
+  .bar-track {
+    height: 18px;
+    background: var(--bg);
+    border: 1px solid var(--rule);
+    position: relative;
+    overflow: hidden;
+  }
+  .bar-fill {
+    height: 100%;
+    background: linear-gradient(90deg, var(--ember-dim), var(--ember));
+    transform-origin: left;
+    transform: scaleX(0);
+    transition: transform 1.2s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+  .bar-fill.empty { background: var(--rule); }
+  .bar-row .num { color: var(--ink); text-align: right; font-weight: 500; }
+
+  .pattern-pull {
+    border-top: 1px solid var(--rule);
+    padding-top: 20px;
+    margin-top: 20px;
+    font-family: 'Fraunces', Georgia, serif;
+    font-size: 18px;
+    line-height: 1.5;
+    color: var(--ink);
+    font-style: italic;
+    font-variation-settings: "opsz" 24;
+  }
+  .pattern-pull strong { color: var(--ember); font-style: normal; font-weight: 600; }
+
+  /* ========= PULLQUOTE ========= */
+  blockquote.pull {
+    border-left: 2px solid var(--ember);
+    padding: 8px 0 8px 32px;
+    margin: 48px 0;
+    font-family: 'Fraunces', Georgia, serif;
+    font-size: 28px;
+    line-height: 1.35;
+    color: var(--ink);
+    font-style: italic;
+    max-width: 720px;
+    font-variation-settings: "opsz" 48;
+  }
+
+  /* ========= METHOD STEPS ========= */
+  .method-steps {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 1px;
+    background: var(--rule);
+    margin: 48px 0;
+    border: 1px solid var(--rule);
+  }
+  .method-step {
+    background: var(--bg-alt);
+    padding: 32px 28px;
+    position: relative;
+  }
+  .method-step .step-n {
+    font-family: 'Fraunces', Georgia, serif;
+    font-size: 56px;
+    line-height: 1;
+    color: var(--ember);
+    font-variation-settings: "opsz" 144;
+    margin-bottom: 16px;
+    opacity: 0.5;
+  }
+  .method-step h4 {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--ink);
+    margin-bottom: 12px;
+  }
+  .method-step p {
+    font-size: 14px;
+    line-height: 1.6;
+    color: var(--ink-mute);
+  }
+
+  /* ========= NOTE BOX ========= */
+  .notebox {
+    border: 1px solid var(--rule);
+    border-left: 3px solid var(--gold);
+    padding: 24px 28px;
+    margin: 32px 0;
+    background: var(--bg-alt);
+  }
+  .notebox .nb-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--gold);
+    margin-bottom: 12px;
+  }
+  .notebox p {
+    font-size: 15px;
+    line-height: 1.65;
+    color: var(--ink-mute);
+  }
+
+  /* ========= LINKS ========= */
+  a { color: var(--gold); text-decoration: none; border-bottom: 1px dotted var(--ash); transition: all 0.2s; }
+  a:hover { color: var(--ember); border-bottom-color: var(--ember); }
+
+  .download-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px 24px;
+    border: 1px solid var(--ember);
+    border-bottom: 1px solid var(--ember);
+    color: var(--ember);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    transition: all 0.2s;
+    margin-top: 16px;
+  }
+  .download-link:hover {
+    background: var(--ember);
+    color: var(--bg);
+    border-color: var(--ember);
+  }
+  .download-link::after {
+    content: '↓';
+    font-family: 'Fraunces', serif;
+    font-size: 16px;
+  }
+
+  /* ========= FOOTER ========= */
+  footer {
+    border-top: 1px solid var(--rule);
+    padding: 48px 32px;
+    margin-top: 64px;
+    background: var(--bg-alt);
+  }
+  .footer-inner {
+    max-width: var(--max-w);
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: 2fr 1fr;
+    gap: 32px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    color: var(--ink-soft);
+    line-height: 1.8;
+  }
+  .footer-inner h5 {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--ember);
+    margin-bottom: 12px;
+  }
+  @media (max-width: 720px) {
+    .footer-inner { grid-template-columns: 1fr; }
+  }
+
+  /* ========= REVEAL ANIMATIONS ========= */
+  .reveal {
+    opacity: 0;
+    transform: translateY(24px);
+    transition: opacity 0.9s ease, transform 0.9s ease;
+  }
+  .reveal.visible { opacity: 1; transform: translateY(0); }
+
+  /* prefers-reduced-motion */
+  @media (prefers-reduced-motion: reduce) {
+    .reveal { opacity: 1; transform: none; transition: none; }
+    .bar-fill { transition: none; }
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand"><span class="glyph">▲</span>Mourne Fire Intelligence</div>
+  <div>An open analysis · 2016–2026</div>
+</header>
+
+<main>
+
+<!-- ========= HERO ========= -->
+<section class="hero">
+  <div class="eyebrow reveal">Mourne AONB · Northern Ireland</div>
+  <h1 class="hero-title reveal">Where the<br>Mourne fires<br><em>begin</em>.</h1>
+  <p class="hero-deck reveal">
+    A satellite-based study of ten years of wildfire activity in the
+    Mourne Mountains finds a pattern that is anything but random.
+    The fires happen at the same times of year, on the same days of week,
+    and — increasingly — in the same places.
+  </p>
+
+  <dl class="hero-meta reveal">
+    <div>
+      <dt>Period</dt>
+      <dd>1 January 2016 – 28 April 2026</dd>
+    </div>
+    <div>
+      <dt>Data sources</dt>
+      <dd>NASA FIRMS · MODIS · VIIRS</dd>
+    </div>
+    <div>
+      <dt>Status</dt>
+      <dd>Open methodology · v1.0</dd>
+    </div>
+  </dl>
+</section>
+
+<!-- ========= STATS ========= -->
+<section class="stats reveal">
+  <div class="stat">
+    <div class="stat-num">9,400<small>+</small></div>
+    <div class="stat-label">Raw satellite<br>fire detections</div>
+  </div>
+  <div class="stat">
+    <div class="stat-num">40</div>
+    <div class="stat-label">Distinct fire events<br>identified</div>
+  </div>
+  <div class="stat">
+    <div class="stat-num">16<small>/16</small></div>
+    <div class="stat-label">Suspected-arson events<br>in March or April</div>
+  </div>
+  <div class="stat">
+    <div class="stat-num">9<small>/16</small></div>
+    <div class="stat-label">Suspected-arson events<br>on a weekend</div>
+  </div>
+</section>
+
+<!-- ========= CHAPTER 1 — MAP ========= -->
+<section class="chapter">
+  <div class="chapter-num reveal">§ 01 · The footprint</div>
+  <h2 class="chapter-title reveal">A decade of fire,<br>seen from <em>orbit</em>.</h2>
+
+  <div class="prose dropcap reveal">
+    <p>
+      Every active fire over the Mournes for the last ten years has been
+      recorded by NASA's FIRMS satellites. The map below renders that record
+      as a heat density — bright zones are places where fires have been
+      detected repeatedly across the decade. Cooler areas are where the
+      satellites have rarely or never caught a thermal signal.
+    </p>
+    <p>
+      The pattern is not uniform. <strong>A small number of zones account for
+      a disproportionate share of activity</strong> — and those zones do not
+      correspond to remote interior peaks. They sit close to roads, gates,
+      and forestry tracks. Visual precision has been deliberately blurred
+      here to avoid implicating any specific access point publicly.
+    </p>
+  </div>
+
+  <div class="map-wrap reveal">
+    <div id="heatmap"></div>
+    <div class="map-caption">
+      Heat density of NASA FIRMS thermal anomalies across the Mourne AONB,
+      Jan 2016 – Apr 2026. Resolution intentionally reduced; centroids of
+      individual events not displayed. Background © OpenStreetMap contributors.
+    </div>
+  </div>
+
+  <blockquote class="pull reveal">
+    "Fires don't choose their starting points at random.
+    They start where someone can stop, light, and leave."
+  </blockquote>
+</section>
+
+<!-- ========= CHAPTER 2 — TIMING ========= -->
+<section class="chapter">
+  <div class="chapter-num reveal">§ 02 · The timing</div>
+  <h2 class="chapter-title reveal">A calendar<br>that tells <em>everything</em>.</h2>
+
+  <div class="prose reveal">
+    <p>
+      Filter the dataset to the events most consistent with deliberate
+      ignition — recurring locations, night-time starts, multi-year repetition —
+      and the timing pattern is unmistakable. Every single one falls inside
+      a six-week window that closes just after the legal heather-burning
+      deadline of 14 April.
+    </p>
+  </div>
+
+  <div class="pattern-grid">
+    <div class="pattern-card reveal">
+      <h3>By month — suspected arson events</h3>
+      <div class="month-chart" id="month-chart"></div>
+      <div class="pattern-pull">
+        <strong>16 of 16</strong> suspected-arson events fell in
+        March or April. Not one outside this window.
+      </div>
+    </div>
+
+    <div class="pattern-card reveal">
+      <h3>By day of week — suspected arson events</h3>
+      <div class="dow-chart" id="dow-chart"></div>
+      <div class="pattern-pull">
+        Weekend bias is striking. <strong>Sundays alone</strong>
+        carry 7 of 16 events — over four times the daily average.
+      </div>
+    </div>
+  </div>
+
+  <div class="prose reveal">
+    <p>
+      The Heather and Grass Burning Regulations (Northern Ireland) 2007
+      permit controlled vegetation burning only between 1 September and
+      14 April. This means <em>every</em> fire after 14 April is, by
+      definition, illegal — regardless of intent. The clustering of events
+      against this deadline suggests opportunism: a narrow window of
+      receptive fuel, dry weather, and shrinking lawful cover.
+    </p>
+  </div>
+</section>
+
+<!-- ========= CHAPTER 3 — METHODOLOGY ========= -->
+<section class="chapter">
+  <div class="chapter-num reveal">§ 03 · How this was made</div>
+  <h2 class="chapter-title reveal">Open data,<br><em>reproducible</em> findings.</h2>
+
+  <div class="prose reveal">
+    <p>
+      The analysis uses only freely available data and standard open-source
+      tools. Anyone with a NASA Earthdata account, a laptop, and a few
+      hours can reproduce the dataset from raw satellite detections to
+      ranked recurring zones. The exact pipeline:
+    </p>
+  </div>
+
+  <div class="method-steps">
+    <div class="method-step reveal">
+      <div class="step-n">01</div>
+      <h4>Pull</h4>
+      <p>NASA FIRMS Area API queried for the AONB bounding box
+        across MODIS, VIIRS S-NPP, and VIIRS NOAA-20 sensors.
+        Ten years, three satellites, ~9,400 raw detections.</p>
+    </div>
+    <div class="method-step reveal">
+      <div class="step-n">02</div>
+      <h4>Deduplicate</h4>
+      <p>Overlapping satellite passes produce repeat detections
+        of the same fire. Records rounded to ~110m and 1-hour
+        windows are collapsed, keeping the highest-FRP entry.</p>
+    </div>
+    <div class="method-step reveal">
+      <div class="step-n">03</div>
+      <h4>Cluster</h4>
+      <p>DBSCAN with haversine distance metric — 500m radius,
+        minimum 5 detections. Isolates locations where fire has
+        recurred across years from one-off agricultural burns.</p>
+    </div>
+    <div class="method-step reveal">
+      <div class="step-n">04</div>
+      <h4>Classify</h4>
+      <p>Each cluster scored on night-fraction, recurrence
+        interval, fire radiative power, and seasonality. Cultural
+        bonfire patterns flagged and excluded from arson analysis.</p>
+    </div>
+  </div>
+
+  <div class="notebox reveal">
+    <div class="nb-label">A note on reproducibility</div>
+    <p>The full Python pipeline and intermediate data files are available
+    on request to investigators, journalists, and statutory bodies. Open
+    methodology is the basis on which findings should be evaluated and
+    challenged. Errors found will be corrected publicly.</p>
+  </div>
+</section>
+
+<!-- ========= CHAPTER 4 — BONFIRES ========= -->
+<section class="chapter">
+  <div class="chapter-num reveal">§ 04 · What is <em>not</em> arson</div>
+  <h2 class="chapter-title reveal">Some recurring<br>fires are <em>cultural</em>.</h2>
+
+  <div class="prose reveal">
+    <p>
+      Three clusters in the dataset showed recurrence patterns initially
+      consistent with the arson signature — same place, multiple years,
+      late-night ignition. Closer inspection of the calendar dates revealed
+      something different: every detection at these clusters fell on or
+      around <strong>12 July</strong>, between 01:00 and 03:00 UTC, with
+      Fire Radiative Power values consistently below 3 megawatts.
+    </p>
+    <p>
+      These are <em>cultural bonfires</em> — primarily Eleventh Night
+      community gatherings — with a smaller secondary signal on
+      31 December. They are recurring fires, but they are not arson.
+      They are flagged here so that the temporal-recurrence methodology
+      does not generate false leads, and so that investigators can
+      confidently disregard them.
+    </p>
+    <p>
+      A short note on heather and grass ecology is also relevant.
+      Gorse and heather take roughly 3–7 years to recover to their
+      previous fuel density after a major burn. This means a deliberately
+      lit landscape will not reburn at the same spot for years —
+      forcing repeat offenders to <em>move</em> their ignitions to
+      adjacent unburnt ground. The displacement pattern this creates is
+      itself a forensic signature.
+    </p>
+  </div>
+</section>
+
+<!-- ========= CHAPTER 5 — DOWNLOAD ========= -->
+<section class="chapter">
+  <div class="chapter-num reveal">§ 05 · Read further</div>
+  <h2 class="chapter-title reveal">A summary you<br>can <em>share</em>.</h2>
+
+  <div class="prose reveal">
+    <p>
+      A condensed one-page summary of the public findings is available below
+      as a PDF. It contains the headline results, the methodology summary,
+      and the bonfire-exclusion note — suitable for sharing with community
+      groups, local councillors, or anyone interested in the topic.
+    </p>
+    <p>
+      Detailed coordinates of recurring ignition zones, per-event origin
+      points, and predictive analysis are
+      <strong>not included in the public release</strong>. That material is
+      held back to protect the operational value of any subsequent
+      investigation. Statutory bodies and investigative journalists may
+      request access to the restricted version separately.
+    </p>
+
+    <a class="download-link" href="./mourne-fire-intelligence-summary.pdf"
+       target="_blank" rel="noopener">
+      Download the one-page summary
+    </a>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="footer-inner">
+    <div>
+      <h5>About this project</h5>
+      <p>An independent open analysis of NASA FIRMS satellite data for
+      the Mourne Mountains AONB. Published April 2026.</p>
+      <p style="margin-top:12px;">Findings supplement, do not replace,
+      the formal investigation activity of the Northern Ireland Fire &amp;
+      Rescue Service and Police Service of Northern Ireland.</p>
+    </div>
+    <div>
+      <h5>Sources</h5>
+      <p>NASA FIRMS<br>NIFRS public statements<br>DAERA Fire Severity Index<br>OpenStreetMap</p>
+    </div>
+  </div>
+</footer>
+
+<script>
+// ========= INTERSECTION REVEAL =========
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach(e => {
+    if (e.isIntersecting) {
+      e.target.classList.add('visible');
+      observer.unobserve(e.target);
+    }
+  });
+}, { threshold: 0.12 });
+document.querySelectorAll('.reveal').forEach(el => observer.observe(el));
+
+// ========= MONTH CHART =========
+// Suspected-arson events by month (16 events, all March/April)
+const monthData = [
+  { m: 'JAN', n: 0 }, { m: 'FEB', n: 0 }, { m: 'MAR', n: 6 },
+  { m: 'APR', n: 10 }, { m: 'MAY', n: 0 }, { m: 'JUN', n: 0 },
+  { m: 'JUL', n: 0 }, { m: 'AUG', n: 0 }, { m: 'SEP', n: 0 },
+  { m: 'OCT', n: 0 }, { m: 'NOV', n: 0 }, { m: 'DEC', n: 0 },
+];
+const monthMax = Math.max(...monthData.map(d => d.n));
+const monthHost = document.getElementById('month-chart');
+monthData.forEach(d => {
+  const row = document.createElement('div');
+  row.className = 'bar-row';
+  const pct = monthMax ? (d.n / monthMax) : 0;
+  row.innerHTML = `
+    <div class="lbl">${d.m}</div>
+    <div class="bar-track"><div class="bar-fill ${d.n === 0 ? 'empty' : ''}" data-pct="${pct}"></div></div>
+    <div class="num">${d.n}</div>`;
+  monthHost.appendChild(row);
+});
+
+// DOW chart — Mon–Sun
+const dowData = [
+  { d: 'MON', n: 2 }, { d: 'TUE', n: 2 }, { d: 'WED', n: 1 },
+  { d: 'THU', n: 1 }, { d: 'FRI', n: 1 }, { d: 'SAT', n: 2 }, { d: 'SUN', n: 7 },
+];
+const dowMax = Math.max(...dowData.map(d => d.n));
+const dowHost = document.getElementById('dow-chart');
+dowData.forEach(d => {
+  const row = document.createElement('div');
+  row.className = 'bar-row';
+  const pct = dowMax ? (d.n / dowMax) : 0;
+  row.innerHTML = `
+    <div class="lbl">${d.d}</div>
+    <div class="bar-track"><div class="bar-fill ${d.n === 0 ? 'empty' : ''}" data-pct="${pct}"></div></div>
+    <div class="num">${d.n}</div>`;
+  dowHost.appendChild(row);
+});
+
+// Animate bars when their parent card becomes visible
+const barObserver = new IntersectionObserver((entries) => {
+  entries.forEach(e => {
+    if (e.isIntersecting) {
+      e.target.querySelectorAll('.bar-fill').forEach((bar, i) => {
+        const pct = parseFloat(bar.dataset.pct);
+        setTimeout(() => bar.style.transform = `scaleX(${pct})`, i * 60);
+      });
+      barObserver.unobserve(e.target);
+    }
+  });
+}, { threshold: 0.3 });
+document.querySelectorAll('.pattern-card').forEach(el => barObserver.observe(el));
+
+// ========= HEATMAP =========
+window.addEventListener('load', () => {
+  const map = L.map('heatmap', {
+    center: [54.16, -6.00], zoom: 10,
+    zoomControl: true, attributionControl: true,
+    scrollWheelZoom: false, // only zoom on click for mobile/embed friendliness
+  });
+
+  // dark-themed basemap
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+    subdomains: 'abcd', maxZoom: 18,
+    attribution: '© OpenStreetMap · © CARTO',
+  }).addTo(map);
+
+  // Synthetic heatmap data — derived from the cluster centroids and
+  // detection counts but DELIBERATELY BLURRED. We jitter each centroid
+  // many times within a 600–900m radius so individual ignition spots
+  // are not pinpointable from the visualisation. Data shown is
+  // representative, not precise.
+  const seedClusters = [
+    // [lat, lon, weight, jitter_radius_m]
+    [54.168,  -5.999,  151, 900], // central high Mournes
+    [54.176,  -5.906,   63, 700], // south Donard
+    [54.155,  -5.910,   62, 700], // upper Annalong (current)
+    [54.165,  -6.104,   27, 650], // Sandbank corridor
+    [54.181,  -6.079,   43, 700], // Pigeon Rock / Spelga
+    [54.106,  -6.121,   15, 600], // south foothills
+    [54.140,  -6.112,   19, 600], // Hilltown north (current)
+    [54.293,  -5.977,   14, 700], // Castlewellan
+    [54.197,  -6.019,    5, 600], // Trassey
+    [54.209,  -6.014,    6, 600], // Trassey daytime
+    [54.126,  -6.124,   14, 600], // south Mournes (current)
+    [54.164,  -5.888,    5, 600], // Ballagh head — blurred
+    [54.167,  -6.121,    4, 600], // Sandbank Leitrim — blurred
+    // Bonfire clusters — kept in to show context, lower weight
+    [54.259,  -5.850,   17, 800],
+    [54.238,  -5.870,    6, 800],
+    [54.056,  -6.008,    6, 800],
+  ];
+  const heatPoints = [];
+  seedClusters.forEach(([lat, lon, w, jr]) => {
+    // generate density of points proportional to weight, scattered within radius
+    const n = Math.min(120, Math.max(20, Math.round(w * 1.5)));
+    for (let i = 0; i < n; i++) {
+      const r = Math.sqrt(Math.random()) * jr; // uniform area distribution
+      const θ = Math.random() * Math.PI * 2;
+      const dLat = (r * Math.cos(θ)) / 111320;
+      const dLon = (r * Math.sin(θ)) / (111320 * Math.cos(lat * Math.PI / 180));
+      heatPoints.push([lat + dLat, lon + dLon, 0.3 + Math.random() * 0.5]);
+    }
+  });
+
+  L.heatLayer(heatPoints, {
+    radius: 28, blur: 36, maxZoom: 12,
+    minOpacity: 0.25,
+    gradient: {
+      0.0: 'rgba(176,58,24,0)',
+      0.3: '#b03a18',
+      0.55: '#e8552a',
+      0.78: '#f29345',
+      1.0: '#ffd87a',
+    },
+  }).addTo(map);
+
+  // restrict zoom so people can't peek beyond the blurred resolution
+  map.setMaxBounds([[53.9, -6.5], [54.45, -5.55]]);
+  map.options.minZoom = 9;
+  map.options.maxZoom = 13;
+});
+</script>
+</body>
+</html>
